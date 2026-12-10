@@ -15,9 +15,8 @@ export class Select2HighlightPipe implements PipeTransform {
         if (!value || !search || disabled) {
             return value ?? '';
         }
-        const escapedSearch = Select2Utils.patternUnicode(Select2Utils.protectPattern(search));
         const result = value.replace(
-            new RegExp(`(${escapedSearch})`, 'gi'),
+            Select2Utils.getHighlightPattern(search),
             '<span class="select2-highlight-text">$1</span>',
         );
         return this.sanitizer.bypassSecurityTrustHtml(result);

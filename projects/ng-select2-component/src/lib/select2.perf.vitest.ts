@@ -6,8 +6,12 @@
  * guards the algorithmic complexity of a hot path: a regression shows up as a count that grows
  * with the data size instead of staying constant or linear.
  */
+import { TestBed } from '@angular/core/testing';
+import { DomSanitizer } from '@angular/platform-browser';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { Select2HighlightPipe } from './select2-highlight.pipe';
 import { Select2Data, Select2Group, Select2Option } from './select2-interfaces';
 import { Select2Utils } from './select2-utils';
 
@@ -93,5 +97,39 @@ describe('Perf: search filtering (Select2Utils.getFilteredData)', () => {
         // Only the new search texts are normalized (~170 replaces each), never the 500 labels
         // again (that would be 2 × 500 × ~170 = ~170 000 replaces)
         expect(replaceSpy.mock.calls.length).toBeLessThan(1_000);
+    });
+});
+
+// ── Search highlighting ────────────────────────────────────────────────
+
+describe('Perf: search highlighting (Select2HighlightPipe)', () => {
+    it('builds the highlight pattern once per search text, not once per option', () => {
+        TestBed.configureTestingModule({
+            providers: [{ provide: DomSanitizer, useValue: { bypassSecurityTrustHtml: (html: string) => html } }],
+        });
+        // One pipe instance per rendered row, like in the @for of the dropdown
+        const pipes = TestBed.runInInjectionContext(() =>
+            Array.from({ length: 500 }, () => new Select2HighlightPipe()),
+        );
+        const labels = buildOptions(500).map(o => o.label);
+
+        const count = countRegExpConstructions(() =>
+            pipes.forEach((pipe, i) => pipe.transform(labels[i], 'numéro unique 42')),
+        );
+
+        // A single pattern build (~170 unicode sub-patterns), instead of 500 × ~170
+        expect(count).toBeLessThan(500);
+    });
+
+    it('keeps highlighting every occurrence when the cached pattern is reused', () => {
+        TestBed.configureTestingModule({
+            providers: [{ provide: DomSanitizer, useValue: { bypassSecurityTrustHtml: (html: string) => html } }],
+        });
+        const pipe = TestBed.runInInjectionContext(() => new Select2HighlightPipe());
+        const expected =
+            '<span class="select2-highlight-text">ab</span>-<span class="select2-highlight-text">ab</span>';
+
+        expect(pipe.transform('ab-ab', 'ab')).toBe(expected);
+        expect(pipe.transform('ab-ab', 'ab')).toBe(expected);
     });
 });
