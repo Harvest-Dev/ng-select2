@@ -37,6 +37,7 @@ import { ControlValueAccessor, FormGroupDirective, NgControl, NgForm } from '@an
 
 import { Subject, Subscription, debounceTime, fromEvent } from 'rxjs';
 
+import { Select2ContentDirective } from './select2-content.directive';
 import { Select2GroupDirective } from './select2-group.directive';
 import { Select2HighlightPipe } from './select2-highlight.pipe';
 import {
@@ -637,13 +638,19 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
         if (groups.length === 0 && topOptions.length === 0) {
             return;
         }
+        // Only serialize the content of elements whose subtree actually mutated
+        const refresh = (content: Select2ContentDirective) => {
+            if (content._hasPendingContentChanges()) {
+                content._refreshProjectedContent();
+            }
+        };
         for (const opt of topOptions) {
-            opt._refreshProjectedContent();
+            refresh(opt);
         }
         for (const grp of groups) {
-            grp._refreshProjectedContent();
+            refresh(grp);
             for (const opt of grp._ngOptions() as readonly Select2OptionDirective[]) {
-                opt._refreshProjectedContent();
+                refresh(opt);
             }
         }
     }
