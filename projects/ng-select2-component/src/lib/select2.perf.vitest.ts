@@ -12,8 +12,10 @@ import { DomSanitizer } from '@angular/platform-browser';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { Select2GroupDirective } from './select2-group.directive';
 import { Select2HighlightPipe } from './select2-highlight.pipe';
 import { Select2Data, Select2Group, Select2Option, Select2UpdateValue } from './select2-interfaces';
+import { Select2OptionDirective } from './select2-option.directive';
 import { Select2Utils } from './select2-utils';
 import { Select2 } from './select2.component';
 
@@ -332,5 +334,59 @@ describe('Perf: multiple preselection', () => {
         fixture.changeDetectorRef.detectChanges();
 
         expect(select2.selectedOption).toEqual([data[2], data[3]]);
+    });
+});
+
+// ── Template mode (<ng-option> / <ng-group>) ───────────────────────────
+
+@Component({
+    template: `<select2>
+        @for (o of options; track o) {
+            <ng-option [value]="o">Item {{ o }} {{ suffix }}</ng-option>
+        }
+        <ng-group label="Group">
+            @for (o of options; track o) {
+                <ng-option [value]="'g' + o">Grouped {{ o }}</ng-option>
+            }
+        </ng-group>
+    </select2>`,
+    changeDetection: ChangeDetectionStrategy.Eager,
+    imports: [Select2, Select2OptionDirective, Select2GroupDirective],
+})
+class TemplateModeHostComponent {
+    options = Array.from({ length: 100 }, (_, i) => i);
+    suffix = '';
+}
+
+describe('Perf: template mode content dirty-check', () => {
+    it('does not serialize the projected content on change detection when nothing changed', async () => {
+        TestBed.configureTestingModule({ imports: [TemplateModeHostComponent] });
+        const fixture = TestBed.createComponent(TemplateModeHostComponent);
+        fixture.changeDetectorRef.detectChanges();
+        await fixture.whenStable();
+        fixture.changeDetectorRef.detectChanges();
+        const innerHtmlSpy = vi.spyOn(Element.prototype, 'innerHTML', 'get');
+
+        for (let i = 0; i < 20; i++) {
+            fixture.changeDetectorRef.detectChanges();
+        }
+
+        // used to be 20 cycles × 201 elements (+ nested reads) = 4 000+ serializations
+        expect(innerHtmlSpy).not.toHaveBeenCalled();
+    });
+
+    it('still picks up interpolation changes in the projected content', async () => {
+        TestBed.configureTestingModule({ imports: [TemplateModeHostComponent] });
+        const fixture = TestBed.createComponent(TemplateModeHostComponent);
+        fixture.changeDetectorRef.detectChanges();
+        await fixture.whenStable();
+        const select2 = fixture.debugElement.children[0].componentInstance as Select2;
+
+        fixture.componentInstance.suffix = 'updated';
+        fixture.changeDetectorRef.detectChanges(); // renders the new text
+        fixture.changeDetectorRef.detectChanges(); // ngDoCheck sees the mutation
+        await fixture.whenStable();
+
+        expect(Select2Utils.getOptionByValue(select2.filteredData()!, 0)?.label).toBe('Item 0 updated');
     });
 });
