@@ -446,3 +446,43 @@ describe('Perf: document click handling', () => {
         fixture.nativeElement.remove();
     });
 });
+
+// ── Selected state in the rendered list ────────────────────────────────
+
+describe('Perf: selected state of rendered options', () => {
+    it('checks the selected state of each option in O(1) on a change detection pass', () => {
+        const { options, reads } = buildCountingOptions(300);
+        const { fixture, select2 } = createHost({ data: options, multiple: true, showOptionCheckbox: true });
+        fixture.componentInstance.value = options.map(o => o.value);
+        fixture.changeDetectorRef.detectChanges();
+        openDropdown(fixture);
+        const before = reads();
+
+        (select2 as any)._changeDetectorRef.markForCheck();
+        fixture.changeDetectorRef.detectChanges();
+
+        // a few reads per option, instead of 2 × 300 × ~150 scans of the selection
+        expect(reads() - before).toBeLessThan(10 * 300);
+        const rows = fixture.nativeElement.querySelectorAll('li[role="option"][aria-selected="true"]');
+        expect(rows).toHaveLength(300);
+    });
+
+    it('reflects same-length selection changes on the next pass', () => {
+        const data = buildOptions(5);
+        const { fixture, select2 } = createHost({ data, multiple: true });
+        fixture.componentInstance.value = ['v0', 'v1'];
+        fixture.changeDetectorRef.detectChanges();
+        openDropdown(fixture);
+        expect(select2.isSelected(data[0])).toBe('true');
+
+        // swap one selected option in place: same array, same length
+        (select2.selectedOption as Select2Option[]).splice(0, 1, data[4]);
+        (select2 as any)._changeDetectorRef.markForCheck();
+        fixture.changeDetectorRef.detectChanges();
+
+        const selected = Array.from<HTMLElement>(
+            fixture.nativeElement.querySelectorAll('li[role="option"][aria-selected="true"]'),
+        ).map(el => el.textContent?.trim());
+        expect(selected).toEqual([data[1].label, data[4].label]);
+    });
+});
