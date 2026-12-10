@@ -271,11 +271,18 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
 
     readonly update = output<Select2UpdateEvent<Select2UpdateValue>>();
     readonly autoCreateItem = output<Select2AutoCreateEvent<Select2UpdateValue>>();
+    // The outputs below are named after DOM events (no-output-native). They are part of the public
+    // API: renaming them would be a breaking change for every consumer.
     readonly open = output<Select2>();
+    // eslint-disable-next-line @angular-eslint/no-output-native
     readonly close = output<Select2>();
+    // eslint-disable-next-line @angular-eslint/no-output-native
     readonly focus = output<Select2>();
+    // eslint-disable-next-line @angular-eslint/no-output-native
     readonly blur = output<Select2>();
+    // eslint-disable-next-line @angular-eslint/no-output-native
     readonly search = output<Select2SearchEvent<Select2UpdateValue>>();
+    // eslint-disable-next-line @angular-eslint/no-output-native
     readonly scroll = output<Select2ScrollEvent>();
     readonly removeOption = output<Select2RemoveEvent<Select2UpdateValue>>();
 
@@ -453,7 +460,7 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
         // Subscribed once here (ngOnInit is re-run on each `multiple` change) and released on destroy
         this.toObservable.add(this._viewportRuler.change(100).subscribe(() => this._onViewportChange()));
         this.toObservable.add(
-            toObservable(this.multiple).subscribe(_multiple => {
+            toObservable(this.multiple).subscribe(() => {
                 this.ngOnInit();
             }),
         );

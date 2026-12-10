@@ -1481,8 +1481,8 @@ describe('Select2 Component', () => {
             const combo = fixture.nativeElement.querySelector('[role="combobox"]');
             // activedescendant is set to hoveringOptionId when open, which may be null initially
             const attr = combo.getAttribute('aria-activedescendant');
-            // When open, the attribute should exist (even if null value)
             expect(select2.isOpen).toBe(true);
+            expect(attr).toBe(select2.hoveringOptionId());
         });
 
         it('should set aria-multiselectable on listbox in multiple mode', () => {
@@ -1665,6 +1665,7 @@ describe('Select2 Component', () => {
             );
             // In overlay mode, the dropdown is rendered via cdkConnectedOverlay
             expect(select2.overlay()).toBe(true);
+            expect(inlineContainer).toBeNull();
         });
     });
 
@@ -3708,7 +3709,6 @@ describe('Select2 Component - final branches', () => {
         it('should call _onChange when _control exists in select', async () => {
             const rfFixture = TestBed.createComponent(ReactiveFormHostComponent);
             rfFixture.changeDetectorRef.detectChanges();
-            const rfSelect2 = rfFixture.debugElement.children[0].children[0].componentInstance as Select2;
 
             // Open and select
             const sel = rfFixture.nativeElement.querySelector('.selection') as HTMLElement;
@@ -4507,7 +4507,6 @@ describe('Select2 Component - branch coverage completion', () => {
         expect(select2.focused).toBe(true);
 
         // Create focusout event with relatedTarget inside the select
-        const selEl = fixture.nativeElement.querySelector('select2') as HTMLElement;
         const innerEl = fixture.nativeElement.querySelector('.selection') as HTMLElement;
         const event = new FocusEvent('focusout', { relatedTarget: innerEl, bubbles: true });
         select2.focusout(event);
@@ -5388,7 +5387,6 @@ describe('Select2 - final branch coverage', () => {
     // ── _focus(false) when selection/searchInput are undefined ──────────
     it('should handle _focus(false) when selection() and searchInput() return undefined', () => {
         // Mock the viewChild signals to return undefined
-        const origSelection = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(select2), 'selection');
         // Use vi.spyOn on the signal function by replacing it temporarily
         const selectionSignal = select2.selection;
         const searchInputSignal = select2.searchInput;
@@ -5892,7 +5890,6 @@ describe('Select2 - final branch coverage', () => {
 
         describe('initial value resolution (selectedOption === null path)', () => {
             let initFixture: ComponentFixture<NgOptionInitialValueHostComponent>;
-            let initHost: NgOptionInitialValueHostComponent;
 
             beforeEach(async () => {
                 TestBed.resetTestingModule();
@@ -5902,7 +5899,6 @@ describe('Select2 - final branch coverage', () => {
                 }).compileComponents();
 
                 initFixture = TestBed.createComponent(NgOptionInitialValueHostComponent);
-                initHost = initFixture.componentInstance;
                 initFixture.changeDetectorRef.detectChanges();
             });
 
