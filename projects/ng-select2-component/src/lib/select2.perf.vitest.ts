@@ -519,3 +519,47 @@ describe('Perf: subscriptions lifecycle', () => {
         expect(active).toBe(0);
     });
 });
+
+// ── Template mode data rebuild ─────────────────────────────────────────
+
+@Component({
+    template: `<select2>
+        @for (o of options; track o) {
+            <ng-option [value]="o" [label]="'Item ' + o + suffix" />
+        }
+        @for (g of groups; track g) {
+            <ng-group [label]="'Group ' + g">
+                @for (o of groupOptions; track o) {
+                    <ng-option [value]="g + '-' + o" [label]="'Grouped ' + o" />
+                }
+            </ng-group>
+        }
+    </select2>`,
+    changeDetection: ChangeDetectionStrategy.Eager,
+    imports: [Select2, Select2OptionDirective, Select2GroupDirective],
+})
+class ManyGroupsHostComponent {
+    options = Array.from({ length: 200 }, (_, i) => i);
+    groups = Array.from({ length: 20 }, (_, i) => i);
+    groupOptions = Array.from({ length: 10 }, (_, i) => i);
+    suffix = '';
+}
+
+describe('Perf: template mode data rebuild', () => {
+    it('separates top-level options from grouped ones without scanning every group', async () => {
+        TestBed.configureTestingModule({ imports: [ManyGroupsHostComponent] });
+        const fixture = TestBed.createComponent(ManyGroupsHostComponent);
+        fixture.changeDetectorRef.detectChanges();
+        await fixture.whenStable();
+        const select2 = fixture.debugElement.children[0].componentInstance as Select2;
+        const includesSpy = vi.spyOn(Array.prototype, 'includes');
+
+        fixture.componentInstance.suffix = '!'; // a label input change re-runs the rebuild effect
+        fixture.changeDetectorRef.detectChanges();
+        await fixture.whenStable();
+
+        expect(Select2Utils.getOptionByValue(select2.filteredData()!, 0)?.label).toBe('Item 0!');
+        // the former filter scanned the 20 groups for each of the 200 top-level options (4 000 calls)
+        expect(includesSpy.mock.calls.length).toBeLessThan(200);
+    });
+});
