@@ -206,20 +206,22 @@ export class Select2Utils {
         editPattern?: (str: string) => string,
     ): Select2Data {
         if (searchText) {
+            // The search pattern does not depend on the option: compile it once per search
+            const pattern = new RegExp(Select2Utils.formatPattern(searchText, editPattern), 'i');
             const result: Select2Data = [];
             for (const groupOrOption of data) {
                 const options = (groupOrOption as Select2Group).options;
                 if (options) {
-                    if (options.some(group => Select2Utils.containSearchText(group.label, searchText, editPattern))) {
-                        const filteredOptions = options.filter(group =>
-                            Select2Utils.containSearchText(group.label, searchText, editPattern),
-                        );
+                    const filteredOptions = options.filter(option =>
+                        Select2Utils.matchSearchPattern(option.label, pattern),
+                    );
+                    if (filteredOptions.length) {
                         result.push({
                             ...groupOrOption,
                             options: filteredOptions,
                         });
                     }
-                } else if (Select2Utils.containSearchText(groupOrOption.label, searchText, editPattern)) {
+                } else if (Select2Utils.matchSearchPattern(groupOrOption.label, pattern)) {
                     result.push(groupOrOption);
                 }
             }
@@ -299,16 +301,9 @@ export class Select2Utils {
         return value === null || value === undefined;
     }
 
-    private static containSearchText(
-        label: string,
-        searchText: string,
-        editPattern?: (str: string) => string,
-    ): boolean {
-        return (
-            Select2Utils.formatSansUnicode(label).match(
-                new RegExp(Select2Utils.formatPattern(searchText, editPattern), 'i'),
-            ) !== null
-        );
+    /** `pattern` must not have the `g` flag (stateless `test`). */
+    private static matchSearchPattern(label: string, pattern: RegExp): boolean {
+        return pattern.test(Select2Utils.formatSansUnicode(label));
     }
 
     static protectPattern(str: string): string {
