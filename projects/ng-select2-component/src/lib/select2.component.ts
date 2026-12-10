@@ -1001,9 +1001,6 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
      * and `@for` tracks on `id`, which would otherwise be undefined on first render.
      */
     private _assignElementIds() {
-        if (!Array.isArray(this._data)) {
-            return;
-        }
         const prefix = `${this.id()}-option`;
         for (let i = 0; i < this._data.length; i++) {
             const groupOrOption = this._data[i];
@@ -1818,7 +1815,8 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
             // Same toggle semantics as calling select(item, false) for each item, but the side
             // effects (filtering, onChange) run once instead of once per value: O(n) not O(n²).
             const selection = new Map<Select2Value, Select2Option>();
-            for (const option of (this.selectedOption as Select2Option[] | null) ?? []) {
+            // _setSelectionByValue always initializes the selection to an array before calling here
+            for (const option of this.selectedOption as Select2Option[]) {
                 selection.set(option.value, option);
             }
             for (const item of items) {
