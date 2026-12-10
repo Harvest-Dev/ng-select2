@@ -1729,9 +1729,29 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
     }
 
     private _preselectArrayValue(value: any[]) {
-        (Select2Utils.getOptionsByValue(this._data, value, this.multiple()) as []).forEach(item =>
-            this.select(item, false),
-        );
+        const items = Select2Utils.getOptionsByValue(this._data, value, this.multiple()) as Select2Option[];
+        if (items.length) {
+            // Same toggle semantics as calling select(item, false) for each item, but the side
+            // effects (filtering, onChange) run once instead of once per value: O(n) not O(n²).
+            const selection = new Map<Select2Value, Select2Option>();
+            for (const option of (this.selectedOption as Select2Option[] | null) ?? []) {
+                selection.set(option.value, option);
+            }
+            for (const item of items) {
+                if (selection.has(item.value)) {
+                    selection.delete(item.value);
+                } else {
+                    selection.set(item.value, item);
+                }
+            }
+            this.selectedOption = [...selection.values()];
+            if (this.hideSelectedItems()) {
+                this.updateFilteredData();
+            }
+            if (this._control) {
+                this._onChange([...selection.keys()]);
+            }
+        }
         this._value ??= value;
 
         if (this.testDiffValue(this._value, value)) {

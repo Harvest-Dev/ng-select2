@@ -307,3 +307,30 @@ describe('Perf: value lookups', () => {
         expect(select2.selectedOption).toEqual(options.slice(0, 500));
     });
 });
+
+// ── Preselection (writeValue in multiple mode) ─────────────────────────
+
+describe('Perf: multiple preselection', () => {
+    it('filters the data once, not once per preselected value (hideSelectedItems)', () => {
+        const data = buildOptions(1000);
+        const { fixture, select2 } = createHost({ data, multiple: true, hideSelectedItems: true });
+        const filterSpy = vi.spyOn(select2 as any, 'updateFilteredData');
+
+        fixture.componentInstance.value = data.slice(0, 300).map(o => o.value);
+        fixture.changeDetectorRef.detectChanges();
+
+        // ngOnChanges + one batched preselection, instead of one call per value (300+)
+        expect(filterSpy.mock.calls.length).toBeLessThanOrEqual(3);
+        expect(select2.selectedOption).toEqual(data.slice(0, 300));
+    });
+
+    it('toggles duplicated values like successive select() calls', () => {
+        const data = buildOptions(5);
+        const { fixture, select2 } = createHost({ data, multiple: true });
+
+        fixture.componentInstance.value = ['v1', 'v2', 'v1', 'v3'];
+        fixture.changeDetectorRef.detectChanges();
+
+        expect(select2.selectedOption).toEqual([data[2], data[3]]);
+    });
+});
