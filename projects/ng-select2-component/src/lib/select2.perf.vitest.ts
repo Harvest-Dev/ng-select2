@@ -6,10 +6,12 @@
  * guards the algorithmic complexity of a hot path: a regression shows up as a count that grows
  * with the data size instead of staying constant or linear.
  */
+import { ViewportRuler } from '@angular/cdk/scrolling';
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { DomSanitizer } from '@angular/platform-browser';
 
+import { Observable } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Select2GroupDirective } from './select2-group.directive';
@@ -486,5 +488,34 @@ describe('Perf: selected state of rendered options', () => {
             fixture.nativeElement.querySelectorAll('li[role="option"][aria-selected="true"]'),
         ).map(el => el.textContent?.trim());
         expect(selected).toEqual([data[1].label, data[4].label]);
+    });
+});
+
+// ── Subscriptions lifecycle ────────────────────────────────────────────
+
+describe('Perf: subscriptions lifecycle', () => {
+    it('keeps a single viewport subscription across `multiple` changes and releases it on destroy', async () => {
+        let active = 0;
+        const viewportChange = new Observable<Event>(() => {
+            active++;
+            return () => active--;
+        });
+        TestBed.configureTestingModule({
+            imports: [PerfHostComponent],
+            providers: [{ provide: ViewportRuler, useValue: { change: () => viewportChange } }],
+        });
+        const fixture = TestBed.createComponent(PerfHostComponent);
+        fixture.componentInstance.data = buildOptions(5);
+        fixture.changeDetectorRef.detectChanges();
+
+        for (const multiple of [true, false, true]) {
+            fixture.componentInstance.multiple = multiple;
+            fixture.changeDetectorRef.detectChanges();
+            await fixture.whenStable();
+        }
+        expect(active).toBe(1);
+
+        fixture.destroy();
+        expect(active).toBe(0);
     });
 });

@@ -450,6 +450,8 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
         if (this._control) {
             this._control.valueAccessor = this;
         }
+        // Subscribed once here (ngOnInit is re-run on each `multiple` change) and released on destroy
+        this.toObservable.add(this._viewportRuler.change(100).subscribe(() => this._onViewportChange()));
         this.toObservable.add(
             toObservable(this.multiple).subscribe(_multiple => {
                 this.ngOnInit();
@@ -600,8 +602,6 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
     }
 
     ngOnInit() {
-        this._viewportRuler.change(100).subscribe(() => this._onViewportChange());
-
         const controlValue = this._control ? this._control.value : this.value();
         const option = Select2Utils.getOptionsByValue(this._data, controlValue, this.multiple());
         if (option !== null) {
@@ -614,17 +614,19 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
     }
 
     ngAfterViewInit() {
-        this.cdkConnectedOverlay().positionChange.subscribe((posChange: ConnectedOverlayPositionChange) => {
-            if (
-                this.listPosition() === 'auto' &&
-                posChange.connectionPair?.originY &&
-                this._overlayPosition() !== posChange.connectionPair.originY
-            ) {
-                this.triggerRect();
-                this._overlayPosition.set(posChange.connectionPair.originY);
-                this._changeDetectorRef.markForCheck();
-            }
-        });
+        this.toObservable.add(
+            this.cdkConnectedOverlay().positionChange.subscribe((posChange: ConnectedOverlayPositionChange) => {
+                if (
+                    this.listPosition() === 'auto' &&
+                    posChange.connectionPair?.originY &&
+                    this._overlayPosition() !== posChange.connectionPair.originY
+                ) {
+                    this.triggerRect();
+                    this._overlayPosition.set(posChange.connectionPair.originY);
+                    this._changeDetectorRef.markForCheck();
+                }
+            }),
+        );
 
         this.selectionElement = this.selection().nativeElement;
         this.triggerRect();
