@@ -390,3 +390,59 @@ describe('Perf: template mode content dirty-check', () => {
         expect(Select2Utils.getOptionByValue(select2.filteredData()!, 0)?.label).toBe('Item 0 updated');
     });
 });
+
+// ── Document click listener ────────────────────────────────────────────
+
+@Component({
+    template: `@for (i of instances; track i) {
+        <select2 [data]="data" />
+    }`,
+    changeDetection: ChangeDetectionStrategy.Eager,
+    imports: [Select2],
+})
+class ManySelectsHostComponent {
+    instances = Array.from({ length: 30 }, (_, i) => i);
+    data: Select2Data = buildOptions(5);
+}
+
+describe('Perf: document click handling', () => {
+    function createManySelects() {
+        TestBed.configureTestingModule({ imports: [ManySelectsHostComponent] });
+        const fixture = TestBed.createComponent(ManySelectsHostComponent);
+        fixture.changeDetectorRef.detectChanges();
+        document.body.appendChild(fixture.nativeElement);
+        return fixture;
+    }
+
+    it('idle instances do not handle document clicks', () => {
+        const fixture = createManySelects();
+        const clickSpy = vi.spyOn(Select2.prototype, 'clickDetection');
+
+        document.body.click();
+
+        expect(clickSpy).not.toHaveBeenCalled();
+        fixture.nativeElement.remove();
+    });
+
+    it('only the open instance handles document clicks, and stops once closed', () => {
+        const fixture = createManySelects();
+        const clickSpy = vi.spyOn(Select2.prototype, 'clickDetection');
+        const first = fixture.debugElement.children[0].componentInstance as Select2;
+
+        (fixture.nativeElement.querySelector('.selection') as HTMLElement).click();
+        fixture.changeDetectorRef.detectChanges();
+        expect(first.isOpen).toBe(true);
+        clickSpy.mockClear();
+
+        document.body.click(); // outside click: closes and blurs the open instance
+        fixture.changeDetectorRef.detectChanges();
+        expect(clickSpy).toHaveBeenCalledTimes(1);
+        expect(first.isOpen).toBe(false);
+        expect(first.focused).toBe(false);
+
+        clickSpy.mockClear();
+        document.body.click();
+        expect(clickSpy).not.toHaveBeenCalled();
+        fixture.nativeElement.remove();
+    });
+});
