@@ -981,21 +981,9 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
         // replace selected options when data change
 
         if (this.multiple() && Array.isArray(this.selectedOption) && this.selectedOption.length) {
-            const options: Select2Option[] = [];
-            const value = this.selectedOption.map(e => e.value);
-            this._data.forEach(e => {
-                if (Select2Utils.isGroup(e)) {
-                    e.options.forEach(f => {
-                        if (value.includes(f.value)) {
-                            options.push(f);
-                        }
-                    });
-                } else if (value.includes(e.value)) {
-                    options.push(e);
-                }
-            });
+            const index = Select2Utils.getOptionsIndex(this._data);
             // preserve selection order
-            this.selectedOption = this.selectedOption.map(e => options.find(f => f.value === e.value)!);
+            this.selectedOption = this.selectedOption.map(e => index.get(e.value)!);
         } else if (!Array.isArray(this.selectedOption) && this.selectedOption) {
             let option: Select2Option | null = null;
             this._data.forEach(e => {

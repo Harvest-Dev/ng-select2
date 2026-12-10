@@ -46,9 +46,13 @@ export class Select2Utils {
     ) {
         if (multiple) {
             const values: Select2Value[] = Array.isArray(value) ? value : [];
+            if (!values.length) {
+                return [];
+            }
+            const index = Select2Utils.getOptionsIndex(data);
             const result: Select2Option[] = [];
             for (const v of values) {
-                const option = Select2Utils.getOptionByValue(data, v);
+                const option = index.get(v);
                 if (option) {
                     result.push(option);
                 }
@@ -56,6 +60,23 @@ export class Select2Utils {
             return result;
         }
         return Select2Utils.getOptionByValue(data, value as Select2Value);
+    }
+
+    /**
+     * Value → option index, built in one pass. Like getOptionByValue, the first option with a
+     * given value wins. Use it instead of repeated getOptionByValue calls (O(n) each).
+     */
+    static getOptionsIndex(data: Select2Data): Map<Select2Value, Select2Option> {
+        const index = new Map<Select2Value, Select2Option>();
+        for (const groupOrOption of data) {
+            const options = (groupOrOption as Select2Group).options;
+            for (const option of options ?? [groupOrOption as Select2Option]) {
+                if (!index.has(option.value)) {
+                    index.set(option.value, option);
+                }
+            }
+        }
+        return index;
     }
 
     static getFirstAvailableOption(data: Select2Data): Select2Option | null {

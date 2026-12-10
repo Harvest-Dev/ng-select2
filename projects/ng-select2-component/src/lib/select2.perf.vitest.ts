@@ -261,3 +261,49 @@ describe('Perf: element ids and @for tracking', () => {
         expect(pathSpy).not.toHaveBeenCalled();
     });
 });
+
+// ── Value lookups ──────────────────────────────────────────────────────
+
+/** Options whose `value` getter counts its reads, to measure lookup complexity. */
+function buildCountingOptions(size: number): { options: Select2Option[]; reads: () => number } {
+    let reads = 0;
+    const options = Array.from({ length: size }, (_, i) => {
+        const option = { label: `Option ${i}` } as Select2Option;
+        Object.defineProperty(option, 'value', {
+            get: () => {
+                reads++;
+                return `v${i}`;
+            },
+            enumerable: true,
+        });
+        return option;
+    });
+    return { options, reads: () => reads };
+}
+
+describe('Perf: value lookups', () => {
+    it('resolves many values in linear time (Select2Utils.getOptionsByValue)', () => {
+        const { options, reads } = buildCountingOptions(1000);
+        const values = Array.from({ length: 500 }, (_, i) => `v${999 - i}`);
+
+        const result = Select2Utils.getOptionsByValue(options, values, true) as Select2Option[];
+
+        expect(result).toHaveLength(500);
+        expect(result[0]).toBe(options[999]);
+        // one pass over the data (~2 reads per option), instead of ~375 000 reads
+        expect(reads()).toBeLessThan(3 * 1000);
+    });
+
+    it('remaps the selected options in linear time when data is updated', () => {
+        const { options, reads } = buildCountingOptions(1000);
+        const { select2 } = createHost({ data: options, multiple: true });
+        select2.selectedOption = options.slice(0, 500);
+        const before = reads();
+
+        (select2 as any).updateFilteredData();
+
+        // ~1 500 reads (index + selection), instead of 1000 × 500 + 500²
+        expect(reads() - before).toBeLessThan(5 * 1500);
+        expect(select2.selectedOption).toEqual(options.slice(0, 500));
+    });
+});
