@@ -26,11 +26,6 @@ const GROUP_DATA: Select2Data = [
     },
 ];
 
-const HIDDEN_DATA: Select2Data = [
-    { value: 'v', label: 'Visible' },
-    { value: 'h', label: 'Hidden', hide: true },
-];
-
 describe('Select2Utils', () => {
     // ── getOptionByValue ─────────────────────────────────────────────
 

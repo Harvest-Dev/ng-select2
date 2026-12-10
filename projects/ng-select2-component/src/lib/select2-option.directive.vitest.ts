@@ -80,14 +80,13 @@ describe('Select2OptionDirective', () => {
     });
 
     it('should fall back to innerHTML when label is not provided', async () => {
-        let noLabelFixture: ComponentFixture<OptionNoLabelHost>;
         TestBed.resetTestingModule();
         await TestBed.configureTestingModule({
             imports: [OptionNoLabelHost],
             providers: provideTestEnv(),
         }).compileComponents();
 
-        noLabelFixture = TestBed.createComponent(OptionNoLabelHost);
+        const noLabelFixture = TestBed.createComponent(OptionNoLabelHost);
         noLabelFixture.changeDetectorRef.detectChanges();
 
         const noLabelDirective = noLabelFixture.debugElement.children[0].injector.get(Select2OptionDirective);
