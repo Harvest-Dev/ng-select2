@@ -17,6 +17,7 @@ import {
     OnChanges,
     OnDestroy,
     OnInit,
+    Renderer2,
     SimpleChanges,
     TemplateRef,
     booleanAttribute,
@@ -82,12 +83,12 @@ const CLOSE_KEYS: (string | KeyInfo)[] = ['Escape', 'Tab', { key: 'ArrowUp', alt
         '[class.nostyle]': 'classNostyle()',
         '[class.borderless]': 'classBorderless()',
         '[class.select2-above]': 'select2above()',
-        '(document:click)': 'clickDetection($event)',
     },
 })
 export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterViewInit, OnDestroy, OnChanges {
     protected _viewportRuler = inject(ViewportRuler);
     private _changeDetectorRef = inject(ChangeDetectorRef);
+    private _renderer = inject(Renderer2);
     private _parentForm = inject(NgForm, { optional: true });
     private _parentFormGroup = inject(FormGroupDirective, { optional: true });
     public _control = inject(NgControl, { optional: true, self: true });
@@ -309,11 +310,33 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
     );
 
     selectedOption: Select2Option | Select2Option[] | null = null;
-    isOpen = false;
+
+    get isOpen(): boolean {
+        return this._isOpen;
+    }
+
+    set isOpen(isOpen: boolean) {
+        this._isOpen = isOpen;
+        this._syncDocumentClickListener();
+    }
+
     searchStyle: string | undefined;
 
     /** Whether the element is focused or not. */
-    focused = false;
+    get focused(): boolean {
+        return this._focused;
+    }
+
+    set focused(focused: boolean) {
+        this._focused = focused;
+        this._syncDocumentClickListener();
+    }
+
+    private _isOpen = false;
+    private _focused = false;
+
+    /** Removes the document click listener; set only while the select is open or focused. */
+    private _removeDocumentClickListener: (() => void) | null = null;
 
     filteredData = signal<Select2Data | undefined>(undefined);
 
@@ -624,7 +647,27 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
 
     ngOnDestroy(): void {
         this._destroyed = true;
+        this._syncDocumentClickListener();
         this.toObservable.unsubscribe();
+    }
+
+    /**
+     * clickDetection only acts while the select is open or focused: listen to document clicks only
+     * in that state, instead of having every instance of the page handle (and mark for check on)
+     * every click of the document.
+     */
+    private _syncDocumentClickListener() {
+        const needed = (this._isOpen || this._focused) && !this._destroyed;
+        if (needed && !this._removeDocumentClickListener) {
+            this._removeDocumentClickListener = this._renderer.listen('document', 'click', (e: MouseEvent) => {
+                this.clickDetection(e);
+                // a host listener used to mark the view for check automatically
+                this._changeDetectorRef.markForCheck();
+            });
+        } else if (!needed && this._removeDocumentClickListener) {
+            this._removeDocumentClickListener();
+            this._removeDocumentClickListener = null;
+        }
     }
 
     /**
