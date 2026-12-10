@@ -17,6 +17,11 @@ const NORMALIZED_TEXT_CACHE_SIZE = 10_000;
  */
 const normalizedTextCache = new Map<string, string>();
 
+/** Max entries kept by the highlight pattern cache (one entry per distinct search text). */
+const HIGHLIGHT_PATTERN_CACHE_SIZE = 100;
+
+const highlightPatternCache = new Map<string, RegExp>();
+
 export class Select2Utils {
     static getOptionByValue(data: Select2Data, value: Select2Value) {
         for (const groupOrOption of data) {
@@ -354,6 +359,25 @@ export class Select2Utils {
             .replaceAll(hebrewDiacritical.tmp, hebrewDiacritical.pattern);
 
         return str;
+    }
+
+    /**
+     * Global, case-insensitive pattern capturing the search text (unicode-aware) for highlighting.
+     * Building it costs ~170 RegExp compilations, and the pipe runs once per rendered option (each
+     * row has its own pipe instance), so the compiled pattern is cached per search text.
+     */
+    static getHighlightPattern(search: string): RegExp {
+        let pattern = highlightPatternCache.get(search);
+        if (!pattern) {
+            pattern = new RegExp(`(${Select2Utils.patternUnicode(Select2Utils.protectPattern(search))})`, 'gi');
+            if (highlightPatternCache.size >= HIGHLIGHT_PATTERN_CACHE_SIZE) {
+                highlightPatternCache.clear();
+            }
+            highlightPatternCache.set(search, pattern);
+        }
+        // `replace` resets lastIndex for global patterns, but keep the shared instance stateless anyway
+        pattern.lastIndex = 0;
+        return pattern;
     }
 
     static formatPattern(str: string, editPattern?: (str: string) => string): string {
