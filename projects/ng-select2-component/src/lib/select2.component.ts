@@ -489,12 +489,11 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
             // (NG0950) by wrapping in try/catch — the effect will re-run once bindings resolve.
             let data: Select2Data;
             try {
-                data = [
-                    ...grps.map(g => g.toGroup()),
-                    ...opts
-                        .filter(o => !grps.some(g => (g._ngOptions() as readonly Select2OptionDirective[]).includes(o)))
-                        .map(o => o.toOption()),
-                ];
+                // options nested in a group, in one Set: O(1) membership instead of a scan per group
+                const nested = new Set<Select2OptionDirective>(
+                    grps.flatMap(g => g._ngOptions() as readonly Select2OptionDirective[]),
+                );
+                data = [...grps.map(g => g.toGroup()), ...opts.filter(o => !nested.has(o)).map(o => o.toOption())];
             } catch {
                 // Required inputs not yet available — skip this run, effect will re-trigger
                 return;
