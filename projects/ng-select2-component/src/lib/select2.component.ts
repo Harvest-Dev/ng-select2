@@ -1618,7 +1618,9 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
     private updateScrollFromOption(option: Select2Option | null) {
         if (option) {
             this.hoveringOption.set(option);
-            const domElement = this.results().find(r => r.nativeElement.innerText.trim() === option.label);
+            // Match on the rendered id: reading innerText would force a layout per option
+            const id = this.getElementId(option);
+            const domElement = this.results().find(r => r.nativeElement.id === id);
             if (domElement && this.resultsElement) {
                 const resultClientRect = this.resultsElement.getBoundingClientRect();
                 const eltClientRect = domElement.nativeElement.getBoundingClientRect();
