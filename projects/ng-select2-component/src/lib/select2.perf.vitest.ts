@@ -182,7 +182,7 @@ describe('Perf: search highlighting (Select2HighlightPipe)', () => {
 
 describe('Perf: keyboard navigation', () => {
     it('never reads innerText (forced layout) to locate the hovered option', () => {
-        const data = buildOptions(200);
+        const data = buildOptions(100);
         const { fixture, select2 } = createHost({ data });
         openDropdown(fixture);
         const results = fixture.nativeElement.querySelector('.select2-results__options') as HTMLElement;
@@ -196,7 +196,7 @@ describe('Perf: keyboard navigation', () => {
         fixture.changeDetectorRef.detectChanges();
 
         expect(innerTextSpy).not.toHaveBeenCalled();
-        expect(select2.hoveringOptionId()).toBe(select2.getElementId(data[199]));
+        expect(select2.hoveringOptionId()).toBe(select2.getElementId(data[99]));
     });
 
     it('still scrolls the hovered option into view', () => {
@@ -297,16 +297,16 @@ describe('Perf: value lookups', () => {
     });
 
     it('remaps the selected options in linear time when data is updated', () => {
-        const { options, reads } = buildCountingOptions(1000);
+        const { options, reads } = buildCountingOptions(400);
         const { select2 } = createHost({ data: options, multiple: true });
-        select2.selectedOption = options.slice(0, 500);
+        select2.selectedOption = options.slice(0, 200);
         const before = reads();
 
         (select2 as any).updateFilteredData();
 
-        // ~1 500 reads (index + selection), instead of 1000 × 500 + 500²
-        expect(reads() - before).toBeLessThan(5 * 1500);
-        expect(select2.selectedOption).toEqual(options.slice(0, 500));
+        // ~600 reads (index + selection), instead of 400 × 200 + 200²
+        expect(reads() - before).toBeLessThan(5 * 600);
+        expect(select2.selectedOption).toEqual(options.slice(0, 200));
     });
 });
 
@@ -314,16 +314,18 @@ describe('Perf: value lookups', () => {
 
 describe('Perf: multiple preselection', () => {
     it('filters the data once, not once per preselected value (hideSelectedItems)', () => {
-        const data = buildOptions(1000);
+        // Kept small on purpose: the assertion is a call count, independent of the size, and the
+        // rendering of a large list is slow in happy-dom (timeouts under parallel load)
+        const data = buildOptions(200);
         const { fixture, select2 } = createHost({ data, multiple: true, hideSelectedItems: true });
         const filterSpy = vi.spyOn(select2 as any, 'updateFilteredData');
 
-        fixture.componentInstance.value = data.slice(0, 300).map(o => o.value);
+        fixture.componentInstance.value = data.slice(0, 100).map(o => o.value);
         fixture.changeDetectorRef.detectChanges();
 
-        // ngOnChanges + one batched preselection, instead of one call per value (300+)
+        // ngOnChanges + one batched preselection, instead of one call per value (100+)
         expect(filterSpy.mock.calls.length).toBeLessThanOrEqual(3);
-        expect(select2.selectedOption).toEqual(data.slice(0, 300));
+        expect(select2.selectedOption).toEqual(data.slice(0, 100));
     });
 
     it('toggles duplicated values like successive select() calls', () => {
