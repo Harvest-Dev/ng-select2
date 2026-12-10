@@ -6656,3 +6656,122 @@ describe('Select2 - typeahead mode', () => {
         expect(document.activeElement).not.toBe(input);
     });
 });
+
+// ── Edge paths of the performance refactoring ─────────────────────────
+
+describe('Select2 - edge paths', () => {
+    let fixture: ComponentFixture<TestHostComponent>;
+    let host: TestHostComponent;
+    let select2: Select2;
+
+    beforeEach(async () => {
+        await TestBed.configureTestingModule({
+            imports: [TestHostComponent],
+            providers: provideTestEnv(),
+        }).compileComponents();
+        fixture = TestBed.createComponent(TestHostComponent);
+        host = fixture.componentInstance;
+        detectChanges(fixture);
+        select2 = getSelect2(fixture);
+    });
+
+    it('ignores keyboard navigation while disabled', () => {
+        clickSelection(fixture);
+        const hovered = select2.hoveringOptionId();
+        host.disabled = true;
+        detectChanges(fixture);
+
+        select2.keyDown(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+
+        expect(select2.hoveringOptionId()).toBe(hovered);
+    });
+
+    it('_getElementPath returns [] for an option absent from every group', () => {
+        host.data = GROUP_DATA;
+        detectChanges(fixture);
+
+        expect(select2._getElementPath({ value: 'nope', label: 'Nope' })).toEqual([]);
+    });
+
+    it('clickDetection does nothing while closed and not focused', () => {
+        expect(select2.isOpen).toBe(false);
+        expect(select2.focused).toBe(false);
+        const event = new MouseEvent('click', { bubbles: true });
+        Object.defineProperty(event, 'target', { value: document.body });
+
+        select2.clickDetection(event);
+
+        expect(select2.isOpen).toBe(false);
+        expect(select2.focused).toBe(false);
+    });
+
+    it('re-measures the trigger on viewport changes while open', () => {
+        const triggerRect = vi.spyOn(select2, 'triggerRect');
+        clickSelection(fixture);
+        triggerRect.mockClear();
+
+        window.dispatchEvent(new Event('resize'));
+
+        return new Promise<void>(resolve =>
+            setTimeout(() => {
+                expect(triggerRect).toHaveBeenCalled();
+                resolve();
+            }, 150),
+        );
+    });
+
+    it('does not fail when the typeahead input or the results list are not rendered', () => {
+        vi.useFakeTimers();
+        try {
+            host.overlay = true; // closed overlay: no results list in the DOM
+            detectChanges(fixture);
+
+            (select2 as any)._focusTypeaheadInput(true); // not in typeahead mode: no input
+            vi.runAllTimers();
+            expect(() => (select2 as any)._blurTypeaheadInput()).not.toThrow();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+});
+
+describe('Select2 - typeahead click detection', () => {
+    it('leaves open/close and focus to the typeahead handlers', async () => {
+        await TestBed.configureTestingModule({
+            imports: [TypeaheadHostComponent],
+            providers: provideTestEnv(),
+        }).compileComponents();
+        const fixture = TestBed.createComponent(TypeaheadHostComponent);
+        detectChanges(fixture);
+        const select2 = getSelect2(fixture);
+        select2.isOpen = true;
+        const event = new MouseEvent('click', { bubbles: true });
+        Object.defineProperty(event, 'target', { value: document.body });
+
+        select2.clickDetection(event);
+
+        expect(select2.isOpen).toBe(true);
+    });
+});
+
+describe('Select2 - multiple preselection with a form control', () => {
+    it('reports the batched preselected value to the form control once', async () => {
+        await TestBed.configureTestingModule({
+            imports: [ReactiveFormMultipleHostComponent],
+            providers: provideTestEnv(),
+        }).compileComponents();
+        const fixture = TestBed.createComponent(ReactiveFormMultipleHostComponent);
+        detectChanges(fixture);
+        const control = fixture.componentInstance.form.controls.sel;
+        const select2 = fixture.debugElement.children[0].children[0].componentInstance as Select2;
+        const onChange = vi.spyOn(select2 as any, '_onChange');
+
+        control.setValue(['opt2', 'opt3']);
+        detectChanges(fixture);
+
+        expect((select2.selectedOption as Select2Option[]).map(o => o.value)).toEqual(['opt2', 'opt3']);
+        expect(onChange).toHaveBeenCalledTimes(1);
+        expect(onChange).toHaveBeenCalledWith(['opt2', 'opt3']);
+        expect(control.value).toEqual(['opt2', 'opt3']);
+    });
+});

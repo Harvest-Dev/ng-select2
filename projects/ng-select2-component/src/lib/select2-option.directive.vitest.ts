@@ -79,6 +79,33 @@ describe('Select2OptionDirective', () => {
         expect(opt.label).toBe('My Label');
     });
 
+    describe('content change tracking (_hasPendingContentChanges)', () => {
+        it('reports a change once, then only after a mutation of the content', async () => {
+            expect(directive._hasPendingContentChanges()).toBe(true); // initial read
+            expect(directive._hasPendingContentChanges()).toBe(false);
+
+            (fixture.debugElement.children[0].nativeElement as HTMLElement).append(' more');
+
+            expect(directive._hasPendingContentChanges()).toBe(true);
+            expect(directive._hasPendingContentChanges()).toBe(false);
+        });
+
+        it('always reports a change without MutationObserver (SSR), and destroys cleanly', async () => {
+            vi.stubGlobal('MutationObserver', undefined);
+            try {
+                const ssrFixture = TestBed.createComponent(OptionNoLabelHost);
+                ssrFixture.changeDetectorRef.detectChanges();
+                const ssrDirective = ssrFixture.debugElement.children[0].injector.get(Select2OptionDirective);
+
+                expect(ssrDirective._hasPendingContentChanges()).toBe(true);
+                expect(ssrDirective._hasPendingContentChanges()).toBe(true);
+                expect(() => ssrFixture.destroy()).not.toThrow();
+            } finally {
+                vi.unstubAllGlobals();
+            }
+        });
+    });
+
     it('should fall back to innerHTML when label is not provided', async () => {
         TestBed.resetTestingModule();
         await TestBed.configureTestingModule({

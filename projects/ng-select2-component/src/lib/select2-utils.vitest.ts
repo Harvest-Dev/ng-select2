@@ -702,3 +702,42 @@ describe('Select2Utils - final branch coverage', () => {
         });
     });
 });
+
+describe('Select2Utils - value index and caches', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('getOptionsIndex keeps the first option of a duplicated value, like getOptionByValue', () => {
+        const first: Select2Option = { value: 'dup', label: 'First' };
+        const second: Select2Option = { value: 'dup', label: 'Second' };
+        const data: Select2Data = [first, { label: 'Group', options: [second] }];
+
+        expect(Select2Utils.getOptionsIndex(data).get('dup')).toBe(first);
+        expect(Select2Utils.getOptionByValue(data, 'dup')).toBe(first);
+    });
+
+    it('evicts the label normalization cache once it is full, and still filters correctly', () => {
+        // 10 000 entries is the cache size: overflow it with distinct labels
+        const data: Select2Data = Array.from({ length: 10_001 }, (_, i) => ({ value: i, label: `évict ${i}` }));
+        Select2Utils.getFilteredData(data, 'evict 1');
+        const replaceSpy = vi.spyOn(String.prototype, 'replace');
+
+        // the first labels were evicted with the whole cache: normalized again
+        const result = Select2Utils.getFilteredData(data.slice(0, 2), 'evict 1');
+
+        expect(result).toEqual([data[1]]);
+        expect(replaceSpy.mock.calls.length).toBeGreaterThan(0);
+    });
+
+    it('evicts the highlight pattern cache once it is full and rebuilds evicted patterns', () => {
+        const firstPattern = Select2Utils.getHighlightPattern('evicted search');
+        for (let i = 0; i < 100; i++) {
+            Select2Utils.getHighlightPattern(`search ${i}`);
+        }
+
+        const rebuilt = Select2Utils.getHighlightPattern('evicted search');
+
+        expect(rebuilt).not.toBe(firstPattern);
+        expect(rebuilt.source).toBe(firstPattern.source);
+        expect(Select2Utils.getHighlightPattern('evicted search')).toBe(rebuilt);
+    });
+});
