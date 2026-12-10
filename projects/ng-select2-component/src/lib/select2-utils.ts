@@ -8,6 +8,15 @@ import {
 } from './select2-const';
 import { Select2Data, Select2Group, Select2Option, Select2UpdateValue, Select2Value } from './select2-interfaces';
 
+/** Max entries kept by the label normalization cache (shared by all select2 instances). */
+const NORMALIZED_TEXT_CACHE_SIZE = 10_000;
+
+/**
+ * Label normalization (~170 unicode replaces) is pure and labels do not change between
+ * keystrokes: memoize it so each label is normalized once instead of once per keystroke.
+ */
+const normalizedTextCache = new Map<string, string>();
+
 export class Select2Utils {
     static getOptionByValue(data: Select2Data, value: Select2Value) {
         for (const groupOrOption of data) {
@@ -311,10 +320,20 @@ export class Select2Utils {
     }
 
     private static formatSansUnicode(str: string): string {
-        for (const unicodePattern of unicodePatterns) {
-            str = str.replace(unicodePattern.s, unicodePattern.l);
+        let normalized = normalizedTextCache.get(str);
+        if (normalized === undefined) {
+            normalized = str;
+            for (const unicodePattern of unicodePatterns) {
+                normalized = normalized.replace(unicodePattern.s, unicodePattern.l);
+            }
+            // reuse-before-build: whole-cache eviction keeps memory bounded without LRU bookkeeping;
+            // switch to an LRU if apps with more distinct labels than the cap show cache thrashing.
+            if (normalizedTextCache.size >= NORMALIZED_TEXT_CACHE_SIZE) {
+                normalizedTextCache.clear();
+            }
+            normalizedTextCache.set(str, normalized);
         }
-        return str;
+        return normalized;
     }
 
     static patternUnicode(str: string): string {

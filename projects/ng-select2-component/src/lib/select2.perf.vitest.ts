@@ -81,4 +81,17 @@ describe('Perf: search filtering (Select2Utils.getFilteredData)', () => {
         // 500 option labels + 1 search text; the `some` + `filter` double pass used to add 1 per group
         expect(spy).toHaveBeenCalledTimes(500 + 1);
     });
+
+    it('normalizes each label once, not on every keystroke', () => {
+        const data: Select2Data = buildOptions(500, 'Cache label');
+        Select2Utils.getFilteredData(data, 'c'); // first keystroke warms the cache
+
+        const replaceSpy = vi.spyOn(String.prototype, 'replace');
+        Select2Utils.getFilteredData(data, 'ca');
+        Select2Utils.getFilteredData(data, 'cac');
+
+        // Only the new search texts are normalized (~170 replaces each), never the 500 labels
+        // again (that would be 2 × 500 × ~170 = ~170 000 replaces)
+        expect(replaceSpy.mock.calls.length).toBeLessThan(1_000);
+    });
 });
