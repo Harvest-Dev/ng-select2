@@ -1,4 +1,4 @@
-import { Directive, ElementRef, inject, input, signal } from '@angular/core';
+import { DestroyRef, Directive, ElementRef, inject, input, signal } from '@angular/core';
 
 /**
  * Shared base for the <ng-option> and <ng-group> directives.
@@ -31,6 +31,42 @@ export abstract class Select2ContentDirective {
      * content is not otherwise a tracked dependency.
      */
     readonly _projectedContent = signal<string | undefined>(undefined);
+
+    /** Set when the host element's subtree changed since the last {@link _hasPendingContentChanges}. */
+    private _contentDirty = true;
+
+    /**
+     * Watches the host subtree so the host component only re-reads (serializes) the content when it
+     * actually changed. Null where MutationObserver is unavailable (SSR): always considered dirty.
+     */
+    private readonly _contentObserver =
+        typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => (this._contentDirty = true));
+
+    constructor() {
+        if (this._contentObserver) {
+            this._contentObserver.observe(this._elementRef.nativeElement, {
+                subtree: true,
+                childList: true,
+                characterData: true,
+                attributes: true,
+            });
+            inject(DestroyRef).onDestroy(() => this._contentObserver!.disconnect());
+        }
+    }
+
+    /**
+     * Whether the host element content may have changed since the previous call (consumes the flag).
+     * Pending mutation records are taken synchronously, so a change made earlier in the same tick is
+     * seen right away, exactly like a direct DOM read would.
+     */
+    _hasPendingContentChanges(): boolean {
+        if (!this._contentObserver) {
+            return true;
+        }
+        const dirty = this._contentDirty || this._contentObserver.takeRecords().length > 0;
+        this._contentDirty = false;
+        return dirty;
+    }
 
     /** Read the host element's rendered text content (innerHTML, then textContent, then ''). */
     private _readContent(): string {

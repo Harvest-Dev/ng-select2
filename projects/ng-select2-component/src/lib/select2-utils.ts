@@ -8,6 +8,20 @@ import {
 } from './select2-const';
 import { Select2Data, Select2Group, Select2Option, Select2UpdateValue, Select2Value } from './select2-interfaces';
 
+/** Max entries kept by the label normalization cache (shared by all select2 instances). */
+const NORMALIZED_TEXT_CACHE_SIZE = 10_000;
+
+/**
+ * Label normalization (~170 unicode replaces) is pure and labels do not change between
+ * keystrokes: memoize it so each label is normalized once instead of once per keystroke.
+ */
+const normalizedTextCache = new Map<string, string>();
+
+/** Max entries kept by the highlight pattern cache (one entry per distinct search text). */
+const HIGHLIGHT_PATTERN_CACHE_SIZE = 100;
+
+const highlightPatternCache = new Map<string, RegExp>();
+
 export class Select2Utils {
     static getOptionByValue(data: Select2Data, value: Select2Value) {
         for (const groupOrOption of data) {
@@ -32,9 +46,13 @@ export class Select2Utils {
     ) {
         if (multiple) {
             const values: Select2Value[] = Array.isArray(value) ? value : [];
+            if (!values.length) {
+                return [];
+            }
+            const index = Select2Utils.getOptionsIndex(data);
             const result: Select2Option[] = [];
             for (const v of values) {
-                const option = Select2Utils.getOptionByValue(data, v);
+                const option = index.get(v);
                 if (option) {
                     result.push(option);
                 }
@@ -42,6 +60,23 @@ export class Select2Utils {
             return result;
         }
         return Select2Utils.getOptionByValue(data, value as Select2Value);
+    }
+
+    /**
+     * Value → option index, built in one pass. Like getOptionByValue, the first option with a
+     * given value wins. Use it instead of repeated getOptionByValue calls (O(n) each).
+     */
+    static getOptionsIndex(data: Select2Data): Map<Select2Value, Select2Option> {
+        const index = new Map<Select2Value, Select2Option>();
+        for (const groupOrOption of data) {
+            const options = (groupOrOption as Select2Group).options;
+            for (const option of options ?? [groupOrOption as Select2Option]) {
+                if (!index.has(option.value)) {
+                    index.set(option.value, option);
+                }
+            }
+        }
+        return index;
     }
 
     static getFirstAvailableOption(data: Select2Data): Select2Option | null {
@@ -206,20 +241,22 @@ export class Select2Utils {
         editPattern?: (str: string) => string,
     ): Select2Data {
         if (searchText) {
+            // The search pattern does not depend on the option: compile it once per search
+            const pattern = new RegExp(Select2Utils.formatPattern(searchText, editPattern), 'i');
             const result: Select2Data = [];
             for (const groupOrOption of data) {
                 const options = (groupOrOption as Select2Group).options;
                 if (options) {
-                    if (options.some(group => Select2Utils.containSearchText(group.label, searchText, editPattern))) {
-                        const filteredOptions = options.filter(group =>
-                            Select2Utils.containSearchText(group.label, searchText, editPattern),
-                        );
+                    const filteredOptions = options.filter(option =>
+                        Select2Utils.matchSearchPattern(option.label, pattern),
+                    );
+                    if (filteredOptions.length) {
                         result.push({
                             ...groupOrOption,
                             options: filteredOptions,
                         });
                     }
-                } else if (Select2Utils.containSearchText(groupOrOption.label, searchText, editPattern)) {
+                } else if (Select2Utils.matchSearchPattern(groupOrOption.label, pattern)) {
                     result.push(groupOrOption);
                 }
             }
@@ -299,16 +336,9 @@ export class Select2Utils {
         return value === null || value === undefined;
     }
 
-    private static containSearchText(
-        label: string,
-        searchText: string,
-        editPattern?: (str: string) => string,
-    ): boolean {
-        return (
-            Select2Utils.formatSansUnicode(label).match(
-                new RegExp(Select2Utils.formatPattern(searchText, editPattern), 'i'),
-            ) !== null
-        );
+    /** `pattern` must not have the `g` flag (stateless `test`). */
+    private static matchSearchPattern(label: string, pattern: RegExp): boolean {
+        return pattern.test(Select2Utils.formatSansUnicode(label));
     }
 
     static protectPattern(str: string): string {
@@ -316,10 +346,20 @@ export class Select2Utils {
     }
 
     private static formatSansUnicode(str: string): string {
-        for (const unicodePattern of unicodePatterns) {
-            str = str.replace(unicodePattern.s, unicodePattern.l);
+        let normalized = normalizedTextCache.get(str);
+        if (normalized === undefined) {
+            normalized = str;
+            for (const unicodePattern of unicodePatterns) {
+                normalized = normalized.replace(unicodePattern.s, unicodePattern.l);
+            }
+            // reuse-before-build: whole-cache eviction keeps memory bounded without LRU bookkeeping;
+            // switch to an LRU if apps with more distinct labels than the cap show cache thrashing.
+            if (normalizedTextCache.size >= NORMALIZED_TEXT_CACHE_SIZE) {
+                normalizedTextCache.clear();
+            }
+            normalizedTextCache.set(str, normalized);
         }
-        return str;
+        return normalized;
     }
 
     static patternUnicode(str: string): string {
@@ -340,6 +380,25 @@ export class Select2Utils {
             .replaceAll(hebrewDiacritical.tmp, hebrewDiacritical.pattern);
 
         return str;
+    }
+
+    /**
+     * Global, case-insensitive pattern capturing the search text (unicode-aware) for highlighting.
+     * Building it costs ~170 RegExp compilations, and the pipe runs once per rendered option (each
+     * row has its own pipe instance), so the compiled pattern is cached per search text.
+     */
+    static getHighlightPattern(search: string): RegExp {
+        let pattern = highlightPatternCache.get(search);
+        if (!pattern) {
+            pattern = new RegExp(`(${Select2Utils.patternUnicode(Select2Utils.protectPattern(search))})`, 'gi');
+            if (highlightPatternCache.size >= HIGHLIGHT_PATTERN_CACHE_SIZE) {
+                highlightPatternCache.clear();
+            }
+            highlightPatternCache.set(search, pattern);
+        }
+        // `replace` resets lastIndex for global patterns, but keep the shared instance stateless anyway
+        pattern.lastIndex = 0;
+        return pattern;
     }
 
     static formatPattern(str: string, editPattern?: (str: string) => string): string {

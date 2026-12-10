@@ -17,6 +17,7 @@ import {
     OnChanges,
     OnDestroy,
     OnInit,
+    Renderer2,
     SimpleChanges,
     TemplateRef,
     booleanAttribute,
@@ -37,6 +38,7 @@ import { ControlValueAccessor, FormGroupDirective, NgControl, NgForm } from '@an
 
 import { Subject, Subscription, debounceTime, fromEvent } from 'rxjs';
 
+import { Select2ContentDirective } from './select2-content.directive';
 import { Select2GroupDirective } from './select2-group.directive';
 import { Select2HighlightPipe } from './select2-highlight.pipe';
 import {
@@ -81,12 +83,12 @@ const CLOSE_KEYS: (string | KeyInfo)[] = ['Escape', 'Tab', { key: 'ArrowUp', alt
         '[class.nostyle]': 'classNostyle()',
         '[class.borderless]': 'classBorderless()',
         '[class.select2-above]': 'select2above()',
-        '(document:click)': 'clickDetection($event)',
     },
 })
 export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterViewInit, OnDestroy, OnChanges {
     protected _viewportRuler = inject(ViewportRuler);
     private _changeDetectorRef = inject(ChangeDetectorRef);
+    private _renderer = inject(Renderer2);
     private _parentForm = inject(NgForm, { optional: true });
     private _parentFormGroup = inject(FormGroupDirective, { optional: true });
     public _control = inject(NgControl, { optional: true, self: true });
@@ -269,11 +271,18 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
 
     readonly update = output<Select2UpdateEvent<Select2UpdateValue>>();
     readonly autoCreateItem = output<Select2AutoCreateEvent<Select2UpdateValue>>();
+    // The outputs below are named after DOM events (no-output-native). They are part of the public
+    // API: renaming them would be a breaking change for every consumer.
     readonly open = output<Select2>();
+    // eslint-disable-next-line @angular-eslint/no-output-native
     readonly close = output<Select2>();
+    // eslint-disable-next-line @angular-eslint/no-output-native
     readonly focus = output<Select2>();
+    // eslint-disable-next-line @angular-eslint/no-output-native
     readonly blur = output<Select2>();
+    // eslint-disable-next-line @angular-eslint/no-output-native
     readonly search = output<Select2SearchEvent<Select2UpdateValue>>();
+    // eslint-disable-next-line @angular-eslint/no-output-native
     readonly scroll = output<Select2ScrollEvent>();
     readonly removeOption = output<Select2RemoveEvent<Select2UpdateValue>>();
 
@@ -308,11 +317,39 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
     );
 
     selectedOption: Select2Option | Select2Option[] | null = null;
-    isOpen = false;
+
+    get isOpen(): boolean {
+        return this._isOpen;
+    }
+
+    set isOpen(isOpen: boolean) {
+        this._isOpen = isOpen;
+        this._syncDocumentClickListener();
+    }
+
     searchStyle: string | undefined;
 
     /** Whether the element is focused or not. */
-    focused = false;
+    get focused(): boolean {
+        return this._focused;
+    }
+
+    set focused(focused: boolean) {
+        this._focused = focused;
+        this._syncDocumentClickListener();
+    }
+
+    private _isOpen = false;
+    private _focused = false;
+
+    private _selectedValuesCache: {
+        options: Select2Option[];
+        length: number;
+        values: Set<Select2Value>;
+    } | null = null;
+
+    /** Removes the document click listener; set only while the select is open or focused. */
+    private _removeDocumentClickListener: (() => void) | null = null;
 
     filteredData = signal<Select2Data | undefined>(undefined);
 
@@ -420,8 +457,10 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
         if (this._control) {
             this._control.valueAccessor = this;
         }
+        // Subscribed once here (ngOnInit is re-run on each `multiple` change) and released on destroy
+        this.toObservable.add(this._viewportRuler.change(100).subscribe(() => this._onViewportChange()));
         this.toObservable.add(
-            toObservable(this.multiple).subscribe(_multiple => {
+            toObservable(this.multiple).subscribe(() => {
                 this.ngOnInit();
             }),
         );
@@ -457,12 +496,11 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
             // (NG0950) by wrapping in try/catch — the effect will re-run once bindings resolve.
             let data: Select2Data;
             try {
-                data = [
-                    ...grps.map(g => g.toGroup()),
-                    ...opts
-                        .filter(o => !grps.some(g => (g._ngOptions() as readonly Select2OptionDirective[]).includes(o)))
-                        .map(o => o.toOption()),
-                ];
+                // options nested in a group, in one Set: O(1) membership instead of a scan per group
+                const nested = new Set<Select2OptionDirective>(
+                    grps.flatMap(g => g._ngOptions() as readonly Select2OptionDirective[]),
+                );
+                data = [...grps.map(g => g.toGroup()), ...opts.filter(o => !nested.has(o)).map(o => o.toOption())];
             } catch {
                 // Required inputs not yet available — skip this run, effect will re-trigger
                 return;
@@ -570,8 +608,6 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
     }
 
     ngOnInit() {
-        this._viewportRuler.change(100).subscribe(() => this._onViewportChange());
-
         const controlValue = this._control ? this._control.value : this.value();
         const option = Select2Utils.getOptionsByValue(this._data, controlValue, this.multiple());
         if (option !== null) {
@@ -584,17 +620,19 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
     }
 
     ngAfterViewInit() {
-        this.cdkConnectedOverlay().positionChange.subscribe((posChange: ConnectedOverlayPositionChange) => {
-            if (
-                this.listPosition() === 'auto' &&
-                posChange.connectionPair?.originY &&
-                this._overlayPosition() !== posChange.connectionPair.originY
-            ) {
-                this.triggerRect();
-                this._overlayPosition.set(posChange.connectionPair.originY);
-                this._changeDetectorRef.markForCheck();
-            }
-        });
+        this.toObservable.add(
+            this.cdkConnectedOverlay().positionChange.subscribe((posChange: ConnectedOverlayPositionChange) => {
+                if (
+                    this.listPosition() === 'auto' &&
+                    posChange.connectionPair?.originY &&
+                    this._overlayPosition() !== posChange.connectionPair.originY
+                ) {
+                    this.triggerRect();
+                    this._overlayPosition.set(posChange.connectionPair.originY);
+                    this._changeDetectorRef.markForCheck();
+                }
+            }),
+        );
 
         this.selectionElement = this.selection().nativeElement;
         this.triggerRect();
@@ -602,6 +640,7 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
     }
 
     ngDoCheck() {
+        this._selectedValuesCache = null;
         this.updateSearchBox();
         this._dirtyCheckNativeValue();
         this._refreshProjectedContent();
@@ -623,7 +662,27 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
 
     ngOnDestroy(): void {
         this._destroyed = true;
+        this._syncDocumentClickListener();
         this.toObservable.unsubscribe();
+    }
+
+    /**
+     * clickDetection only acts while the select is open or focused: listen to document clicks only
+     * in that state, instead of having every instance of the page handle (and mark for check on)
+     * every click of the document.
+     */
+    private _syncDocumentClickListener() {
+        const needed = (this._isOpen || this._focused) && !this._destroyed;
+        if (needed && !this._removeDocumentClickListener) {
+            this._removeDocumentClickListener = this._renderer.listen('document', 'click', (e: MouseEvent) => {
+                this.clickDetection(e);
+                // a host listener used to mark the view for check automatically
+                this._changeDetectorRef.markForCheck();
+            });
+        } else if (!needed && this._removeDocumentClickListener) {
+            this._removeDocumentClickListener();
+            this._removeDocumentClickListener = null;
+        }
     }
 
     /**
@@ -637,13 +696,19 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
         if (groups.length === 0 && topOptions.length === 0) {
             return;
         }
+        // Only serialize the content of elements whose subtree actually mutated
+        const refresh = (content: Select2ContentDirective) => {
+            if (content._hasPendingContentChanges()) {
+                content._refreshProjectedContent();
+            }
+        };
         for (const opt of topOptions) {
-            opt._refreshProjectedContent();
+            refresh(opt);
         }
         for (const grp of groups) {
-            grp._refreshProjectedContent();
+            refresh(grp);
             for (const opt of grp._ngOptions() as readonly Select2OptionDirective[]) {
-                opt._refreshProjectedContent();
+                refresh(opt);
             }
         }
     }
@@ -929,7 +994,28 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
         return true;
     }
 
+    /**
+     * Assigns the DOM id of every group/option of `_data` that has none, in a single pass.
+     * Doing it before filtering matters: filtered groups are copies, so an id assigned lazily
+     * on a copy is lost (and `_getElementPath` cannot find the copy, giving duplicate ids),
+     * and `@for` tracks on `id`, which would otherwise be undefined on first render.
+     */
+    private _assignElementIds() {
+        const prefix = `${this.id()}-option`;
+        for (let i = 0; i < this._data.length; i++) {
+            const groupOrOption = this._data[i];
+            // same rule and format as getElementId (an empty id counts as missing)
+            groupOrOption.id ||= `${prefix}-${i}`;
+            if (Select2Utils.isGroup(groupOrOption)) {
+                for (let j = 0; j < groupOrOption.options.length; j++) {
+                    groupOrOption.options[j].id ||= `${prefix}-${i}-${j}`;
+                }
+            }
+        }
+    }
+
     private updateFilteredData() {
+        this._assignElementIds();
         let result = this._data;
 
         if (this.multiple() && this.hideSelectedItems()) {
@@ -957,21 +1043,9 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
         // replace selected options when data change
 
         if (this.multiple() && Array.isArray(this.selectedOption) && this.selectedOption.length) {
-            const options: Select2Option[] = [];
-            const value = this.selectedOption.map(e => e.value);
-            this._data.forEach(e => {
-                if (Select2Utils.isGroup(e)) {
-                    e.options.forEach(f => {
-                        if (value.includes(f.value)) {
-                            options.push(f);
-                        }
-                    });
-                } else if (value.includes(e.value)) {
-                    options.push(e);
-                }
-            });
+            const index = Select2Utils.getOptionsIndex(this._data);
             // preserve selection order
-            this.selectedOption = this.selectedOption.map(e => options.find(f => f.value === e.value)!);
+            this.selectedOption = this.selectedOption.map(e => index.get(e.value)!);
         } else if (!Array.isArray(this.selectedOption) && this.selectedOption) {
             let option: Select2Option | null = null;
             this._data.forEach(e => {
@@ -1325,7 +1399,26 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
     }
 
     isSelected(option: Select2Option) {
+        if (this.multiple() && Array.isArray(this.selectedOption)) {
+            // Called for every rendered option on every check: O(1) lookup instead of O(selection)
+            return this._selectedValues(this.selectedOption).has(option.value) ? 'true' : 'false';
+        }
         return Select2Utils.isSelected(this.selectedOption, option, this.multiple());
+    }
+
+    /**
+     * Set of the selected values, memoized per selection array and length. The selection is
+     * mutated in place (push/splice), so the cache is also dropped on every ngDoCheck: a template
+     * pass therefore never sees a stale set, even after same-length mutations.
+     */
+    private _selectedValues(options: Select2Option[]): Set<Select2Value> {
+        const cache = this._selectedValuesCache;
+        if (cache?.options === options && cache.length === options.length) {
+            return cache.values;
+        }
+        const values = new Set(options.map(op => op.value));
+        this._selectedValuesCache = { options, length: options.length, values };
+        return values;
     }
 
     isDisabled(option: Select2Option) {
@@ -1618,7 +1711,9 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
     private updateScrollFromOption(option: Select2Option | null) {
         if (option) {
             this.hoveringOption.set(option);
-            const domElement = this.results().find(r => r.nativeElement.innerText.trim() === option.label);
+            // Match on the rendered id: reading innerText would force a layout per option
+            const id = this.getElementId(option);
+            const domElement = this.results().find(r => r.nativeElement.id === id);
             if (domElement && this.resultsElement) {
                 const resultClientRect = this.resultsElement.getBoundingClientRect();
                 const eltClientRect = domElement.nativeElement.getBoundingClientRect();
@@ -1715,9 +1810,30 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
     }
 
     private _preselectArrayValue(value: any[]) {
-        (Select2Utils.getOptionsByValue(this._data, value, this.multiple()) as []).forEach(item =>
-            this.select(item, false),
-        );
+        const items = Select2Utils.getOptionsByValue(this._data, value, this.multiple()) as Select2Option[];
+        if (items.length) {
+            // Same toggle semantics as calling select(item, false) for each item, but the side
+            // effects (filtering, onChange) run once instead of once per value: O(n) not O(n²).
+            const selection = new Map<Select2Value, Select2Option>();
+            // _setSelectionByValue always initializes the selection to an array before calling here
+            for (const option of this.selectedOption as Select2Option[]) {
+                selection.set(option.value, option);
+            }
+            for (const item of items) {
+                if (selection.has(item.value)) {
+                    selection.delete(item.value);
+                } else {
+                    selection.set(item.value, item);
+                }
+            }
+            this.selectedOption = [...selection.values()];
+            if (this.hideSelectedItems()) {
+                this.updateFilteredData();
+            }
+            if (this._control) {
+                this._onChange([...selection.keys()]);
+            }
+        }
         this._value ??= value;
 
         if (this.testDiffValue(this._value, value)) {

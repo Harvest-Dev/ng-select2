@@ -1481,8 +1481,8 @@ describe('Select2 Component', () => {
             const combo = fixture.nativeElement.querySelector('[role="combobox"]');
             // activedescendant is set to hoveringOptionId when open, which may be null initially
             const attr = combo.getAttribute('aria-activedescendant');
-            // When open, the attribute should exist (even if null value)
             expect(select2.isOpen).toBe(true);
+            expect(attr).toBe(select2.hoveringOptionId());
         });
 
         it('should set aria-multiselectable on listbox in multiple mode', () => {
@@ -1665,6 +1665,7 @@ describe('Select2 Component', () => {
             );
             // In overlay mode, the dropdown is rendered via cdkConnectedOverlay
             expect(select2.overlay()).toBe(true);
+            expect(inlineContainer).toBeNull();
         });
     });
 
@@ -3708,7 +3709,6 @@ describe('Select2 Component - final branches', () => {
         it('should call _onChange when _control exists in select', async () => {
             const rfFixture = TestBed.createComponent(ReactiveFormHostComponent);
             rfFixture.changeDetectorRef.detectChanges();
-            const rfSelect2 = rfFixture.debugElement.children[0].children[0].componentInstance as Select2;
 
             // Open and select
             const sel = rfFixture.nativeElement.querySelector('.selection') as HTMLElement;
@@ -4507,7 +4507,6 @@ describe('Select2 Component - branch coverage completion', () => {
         expect(select2.focused).toBe(true);
 
         // Create focusout event with relatedTarget inside the select
-        const selEl = fixture.nativeElement.querySelector('select2') as HTMLElement;
         const innerEl = fixture.nativeElement.querySelector('.selection') as HTMLElement;
         const event = new FocusEvent('focusout', { relatedTarget: innerEl, bubbles: true });
         select2.focusout(event);
@@ -5388,7 +5387,6 @@ describe('Select2 - final branch coverage', () => {
     // ── _focus(false) when selection/searchInput are undefined ──────────
     it('should handle _focus(false) when selection() and searchInput() return undefined', () => {
         // Mock the viewChild signals to return undefined
-        const origSelection = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(select2), 'selection');
         // Use vi.spyOn on the signal function by replacing it temporarily
         const selectionSignal = select2.selection;
         const searchInputSignal = select2.searchInput;
@@ -5892,7 +5890,6 @@ describe('Select2 - final branch coverage', () => {
 
         describe('initial value resolution (selectedOption === null path)', () => {
             let initFixture: ComponentFixture<NgOptionInitialValueHostComponent>;
-            let initHost: NgOptionInitialValueHostComponent;
 
             beforeEach(async () => {
                 TestBed.resetTestingModule();
@@ -5902,7 +5899,6 @@ describe('Select2 - final branch coverage', () => {
                 }).compileComponents();
 
                 initFixture = TestBed.createComponent(NgOptionInitialValueHostComponent);
-                initHost = initFixture.componentInstance;
                 initFixture.changeDetectorRef.detectChanges();
             });
 
@@ -6658,5 +6654,124 @@ describe('Select2 - typeahead mode', () => {
         expect(select2.isOpen).toBe(true);
         // focus=false: the input should not have grabbed focus
         expect(document.activeElement).not.toBe(input);
+    });
+});
+
+// ── Edge paths of the performance refactoring ─────────────────────────
+
+describe('Select2 - edge paths', () => {
+    let fixture: ComponentFixture<TestHostComponent>;
+    let host: TestHostComponent;
+    let select2: Select2;
+
+    beforeEach(async () => {
+        await TestBed.configureTestingModule({
+            imports: [TestHostComponent],
+            providers: provideTestEnv(),
+        }).compileComponents();
+        fixture = TestBed.createComponent(TestHostComponent);
+        host = fixture.componentInstance;
+        detectChanges(fixture);
+        select2 = getSelect2(fixture);
+    });
+
+    it('ignores keyboard navigation while disabled', () => {
+        clickSelection(fixture);
+        const hovered = select2.hoveringOptionId();
+        host.disabled = true;
+        detectChanges(fixture);
+
+        select2.keyDown(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+
+        expect(select2.hoveringOptionId()).toBe(hovered);
+    });
+
+    it('_getElementPath returns [] for an option absent from every group', () => {
+        host.data = GROUP_DATA;
+        detectChanges(fixture);
+
+        expect(select2._getElementPath({ value: 'nope', label: 'Nope' })).toEqual([]);
+    });
+
+    it('clickDetection does nothing while closed and not focused', () => {
+        expect(select2.isOpen).toBe(false);
+        expect(select2.focused).toBe(false);
+        const event = new MouseEvent('click', { bubbles: true });
+        Object.defineProperty(event, 'target', { value: document.body });
+
+        select2.clickDetection(event);
+
+        expect(select2.isOpen).toBe(false);
+        expect(select2.focused).toBe(false);
+    });
+
+    it('re-measures the trigger on viewport changes while open', () => {
+        const triggerRect = vi.spyOn(select2, 'triggerRect');
+        clickSelection(fixture);
+        triggerRect.mockClear();
+
+        window.dispatchEvent(new Event('resize'));
+
+        return new Promise<void>(resolve =>
+            setTimeout(() => {
+                expect(triggerRect).toHaveBeenCalled();
+                resolve();
+            }, 150),
+        );
+    });
+
+    it('does not fail when the typeahead input or the results list are not rendered', () => {
+        vi.useFakeTimers();
+        try {
+            host.overlay = true; // closed overlay: no results list in the DOM
+            detectChanges(fixture);
+
+            (select2 as any)._focusTypeaheadInput(true); // not in typeahead mode: no input
+            vi.runAllTimers();
+            expect(() => (select2 as any)._blurTypeaheadInput()).not.toThrow();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+});
+
+describe('Select2 - typeahead click detection', () => {
+    it('leaves open/close and focus to the typeahead handlers', async () => {
+        await TestBed.configureTestingModule({
+            imports: [TypeaheadHostComponent],
+            providers: provideTestEnv(),
+        }).compileComponents();
+        const fixture = TestBed.createComponent(TypeaheadHostComponent);
+        detectChanges(fixture);
+        const select2 = getSelect2(fixture);
+        select2.isOpen = true;
+        const event = new MouseEvent('click', { bubbles: true });
+        Object.defineProperty(event, 'target', { value: document.body });
+
+        select2.clickDetection(event);
+
+        expect(select2.isOpen).toBe(true);
+    });
+});
+
+describe('Select2 - multiple preselection with a form control', () => {
+    it('reports the batched preselected value to the form control once', async () => {
+        await TestBed.configureTestingModule({
+            imports: [ReactiveFormMultipleHostComponent],
+            providers: provideTestEnv(),
+        }).compileComponents();
+        const fixture = TestBed.createComponent(ReactiveFormMultipleHostComponent);
+        detectChanges(fixture);
+        const control = fixture.componentInstance.form.controls.sel;
+        const select2 = fixture.debugElement.children[0].children[0].componentInstance as Select2;
+        const onChange = vi.spyOn(select2 as any, '_onChange');
+
+        control.setValue(['opt2', 'opt3']);
+        detectChanges(fixture);
+
+        expect((select2.selectedOption as Select2Option[]).map(o => o.value)).toEqual(['opt2', 'opt3']);
+        expect(onChange).toHaveBeenCalledTimes(1);
+        expect(onChange).toHaveBeenCalledWith(['opt2', 'opt3']);
+        expect(control.value).toEqual(['opt2', 'opt3']);
     });
 });
