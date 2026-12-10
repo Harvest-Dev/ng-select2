@@ -335,6 +335,12 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
     private _isOpen = false;
     private _focused = false;
 
+    private _selectedValuesCache: {
+        options: Select2Option[];
+        length: number;
+        values: Set<Select2Value>;
+    } | null = null;
+
     /** Removes the document click listener; set only while the select is open or focused. */
     private _removeDocumentClickListener: (() => void) | null = null;
 
@@ -626,6 +632,7 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
     }
 
     ngDoCheck() {
+        this._selectedValuesCache = null;
         this.updateSearchBox();
         this._dirtyCheckNativeValue();
         this._refreshProjectedContent();
@@ -1387,7 +1394,26 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
     }
 
     isSelected(option: Select2Option) {
+        if (this.multiple() && Array.isArray(this.selectedOption)) {
+            // Called for every rendered option on every check: O(1) lookup instead of O(selection)
+            return this._selectedValues(this.selectedOption).has(option.value) ? 'true' : 'false';
+        }
         return Select2Utils.isSelected(this.selectedOption, option, this.multiple());
+    }
+
+    /**
+     * Set of the selected values, memoized per selection array and length. The selection is
+     * mutated in place (push/splice), so the cache is also dropped on every ngDoCheck: a template
+     * pass therefore never sees a stale set, even after same-length mutations.
+     */
+    private _selectedValues(options: Select2Option[]): Set<Select2Value> {
+        const cache = this._selectedValuesCache;
+        if (cache?.options === options && cache.length === options.length) {
+            return cache.values;
+        }
+        const values = new Set(options.map(op => op.value));
+        this._selectedValuesCache = { options, length: options.length, values };
+        return values;
     }
 
     isDisabled(option: Select2Option) {
