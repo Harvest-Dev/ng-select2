@@ -213,3 +213,51 @@ describe('Perf: keyboard navigation', () => {
         expect(results.scrollTop).toBeGreaterThan(0);
     });
 });
+
+// ── Element ids / @for tracking ────────────────────────────────────────
+
+function typeSearch(fixture: ComponentFixture<unknown>, text: string) {
+    const input = fixture.nativeElement.querySelector('.select2-search__field') as HTMLInputElement;
+    input.value = text;
+    input.dispatchEvent(new KeyboardEvent('keyup', { key: text.at(-1), bubbles: true }));
+    fixture.changeDetectorRef.detectChanges();
+}
+
+describe('Perf: element ids and @for tracking', () => {
+    // hideSelectedItems renders filtered *copies* of the groups from the very first render,
+    // so the original group objects never get an id from the template
+    it('renders without duplicated @for track keys (NG0955)', () => {
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        const { fixture } = createHost({ data: buildGroups(3, 20), multiple: true, hideSelectedItems: true });
+        openDropdown(fixture);
+        typeSearch(fixture, 'option');
+        typeSearch(fixture, 'option 1');
+
+        const ng0955 = warnSpy.mock.calls.filter(args => String(args[0]).includes('NG0955'));
+        expect(ng0955).toHaveLength(0);
+    });
+
+    it('keeps unique group ids when groups are copied by the filter', () => {
+        const { fixture } = createHost({ data: buildGroups(4, 10), multiple: true, hideSelectedItems: true });
+        openDropdown(fixture);
+        typeSearch(fixture, 'option');
+
+        const groupIds = Array.from<HTMLElement>(
+            fixture.nativeElement.querySelectorAll('.select2-results__group > span[id]'),
+        ).map(el => el.id);
+        expect(groupIds).toHaveLength(4);
+        expect(new Set(groupIds).size).toBe(4);
+    });
+
+    it('does not scan the whole data to compute each option id (no O(n²) first render)', () => {
+        TestBed.configureTestingModule({ imports: [PerfHostComponent] });
+        const fixture = TestBed.createComponent(PerfHostComponent);
+        fixture.componentInstance.data = buildOptions(300);
+        const pathSpy = vi.spyOn(Select2.prototype, '_getElementPath');
+
+        fixture.changeDetectorRef.detectChanges();
+        openDropdown(fixture);
+
+        expect(pathSpy).not.toHaveBeenCalled();
+    });
+});

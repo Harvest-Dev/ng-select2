@@ -929,7 +929,31 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
         return true;
     }
 
+    /**
+     * Assigns the DOM id of every group/option of `_data` that has none, in a single pass.
+     * Doing it before filtering matters: filtered groups are copies, so an id assigned lazily
+     * on a copy is lost (and `_getElementPath` cannot find the copy, giving duplicate ids),
+     * and `@for` tracks on `id`, which would otherwise be undefined on first render.
+     */
+    private _assignElementIds() {
+        if (!Array.isArray(this._data)) {
+            return;
+        }
+        const prefix = `${this.id()}-option`;
+        for (let i = 0; i < this._data.length; i++) {
+            const groupOrOption = this._data[i];
+            // same rule and format as getElementId (an empty id counts as missing)
+            groupOrOption.id ||= `${prefix}-${i}`;
+            if (Select2Utils.isGroup(groupOrOption)) {
+                for (let j = 0; j < groupOrOption.options.length; j++) {
+                    groupOrOption.options[j].id ||= `${prefix}-${i}-${j}`;
+                }
+            }
+        }
+    }
+
     private updateFilteredData() {
+        this._assignElementIds();
         let result = this._data;
 
         if (this.multiple() && this.hideSelectedItems()) {
