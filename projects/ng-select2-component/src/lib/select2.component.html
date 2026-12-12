@@ -135,30 +135,32 @@
               >{{ placeholder() }}</span
             >
           }
-          @for (op of selectedOption || []; track op.id) {
-            <li
-              class="select2-selection__choice"
-              [title]="op.label"
-              tabindex="0"
-              (focus)="_updateFocusState(true)"
-              (keydown.enter)="removeSelection($event, op)"
-              cdkDrag
-            >
-              @if (!(disabled() || readonly())) {
-                <span
-                  (click)="removeSelection($event, op)"
-                  class="select2-selection__choice__remove"
-                  role="presentation"
-                  aria-hidden="true"
-                  >×</span
-                >
-              }
-              @if (!hasTemplate(op, 'option', true) || noLabelTemplate()) {
-                <span [innerHTML]="op.label"></span>
-              } @else {
-                <ng-container *ngTemplateOutlet="getTemplate(op, 'option', true); context: op" />
-              }
-            </li>
+          @if (Array.isArray(selectedOption)) {
+            @for (op of selectedOption; track op.id) {
+              <li
+                class="select2-selection__choice"
+                [title]="op.label"
+                tabindex="0"
+                (focus)="_updateFocusState(true)"
+                (keydown.enter)="removeSelection($event, op)"
+                cdkDrag
+              >
+                @if (!(disabled() || readonly())) {
+                  <span
+                    (click)="removeSelection($event, op)"
+                    class="select2-selection__choice__remove"
+                    role="presentation"
+                    aria-hidden="true"
+                    >×</span
+                  >
+                }
+                @if (!hasTemplate(op, 'option', true) || noLabelTemplate()) {
+                  <span [innerHTML]="op.label"></span>
+                } @else {
+                  <ng-container *ngTemplateOutlet="getTemplate(op, 'option', true); context: op" />
+                }
+              </li>
+            }
           }
           @if (autoCreate()) {
             <li class="select2-selection__auto-create" (focus)="stopEvent($event)" (blur)="stopEvent($event)">

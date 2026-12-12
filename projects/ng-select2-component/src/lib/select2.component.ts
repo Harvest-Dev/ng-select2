@@ -453,6 +453,8 @@ export class Select2 implements ControlValueAccessor, OnInit, DoCheck, AfterView
     private _overlayPosition = signal<VerticalConnectionPos | undefined>(undefined);
     private toObservable = new Subscription();
 
+    protected Array = Array;
+
     constructor() {
         if (this._control) {
             this._control.valueAccessor = this;
