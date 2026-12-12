@@ -1,0 +1,1 @@
+import{a as Gt}from"./main-YGWV5BSX.js";export{Gt as AppGenComponent};

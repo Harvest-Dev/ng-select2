@@ -1,5 +1,34 @@
 # Changelog of ng-select2
 
+## V19.2.0 (2026-12-12)
+
+## Changes
+
+- `isOpen` / `focused` are now accessors (same public usage).
+- `editPattern` is called once per search instead of once per option.
+- Multiple preselection calls `onChange` once with the final value instead of once per value.
+
+## Performance
+
+Performance pass on the select2 component, one commit per fix, plus the lint restoration.
+
+| Commit              | Fix                                                      | Measured (before → after)            |
+| ------------------- | -------------------------------------------------------- | ------------------------------------ |
+| perf(search)        | Compile the search pattern once per keystroke            | 500 → 1 `new RegExp`                 |
+| perf(search)        | Memoize label normalization                              | ~171k → < 1k `replace`               |
+| perf(highlight)     | Cache the highlight pattern per search text              | 86k → < 500 `RegExp`                 |
+| perf(keyboard)      | Find the hovered option by id, not `innerText`           | 1390 → 0 forced layouts              |
+| fix(a11y)           | Assign unique ids once per data update                   | duplicate group ids and NG0955 fixed |
+| perf(selection)     | One-pass value → option index                            | 375k → < 3k value reads              |
+| perf(selection)     | Batch the multiple preselection                          | 301 → ≤ 3 filter passes              |
+| perf(template-mode) | MutationObserver instead of `innerHTML` reads on each CD | 4020 → 0 reads                       |
+| perf(events)        | Document click listener only while open or focused       | 30 → 0 handlers per idle click       |
+| perf(render)        | O(1) `isSelected`                                        | 180k → < 3k value reads              |
+| fix(memory)         | Release viewport / overlay subscriptions                 | 5 leaked → 1, 0 after destroy        |
+| perf(template-mode) | Set to exclude grouped options on rebuild                | 4001 → < 200 `includes`              |
+
+Benchmark on 2000 options: filtering 455 ms → 50 ms for 5 keystrokes; highlight 1119 ms → 12 ms.
+
 ## V19.1.1 (2026-11-13)
 
 ### Change
